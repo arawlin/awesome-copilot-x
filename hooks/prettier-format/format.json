@@ -1,11 +1,11 @@
 {
   "version": 1,
   "hooks": {
-    "sessionEnd": [
+    "agentStop": [
       {
         "type": "command",
         "bash": ".github/hooks/prettier-format/format.sh",
-        "timeoutSec": 30
+        "timeoutSec": 60
       }
     ]
   }

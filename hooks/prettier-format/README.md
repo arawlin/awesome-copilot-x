@@ -1,70 +1,74 @@
 ---
 name: 'Prettier Format'
-description: 'Automatically formats modified files using Prettier when a session ends'
+description: 'Automatically formats changed files with Prettier after each agent turn'
 tags: ['formatting', 'prettier', 'code-style']
 ---
 
+This document is also available in [Chinese](./README-zh.md).
+
 # Prettier Format Hook
 
-Automatically formats files modified during a GitHub Copilot session using Prettier, ensuring code style consistency.
+Formats files changed during an agent turn with Prettier, keeping the working tree style-consistent before the turn ends.
 
 ## Overview
 
-This hook runs at the end of each Copilot session and:
+The hook is registered for `agentStop`, so it runs once per turn instead of only when the session ends:
 
-1. Identifies files modified during the session (unstaged and staged changes).
-2. Runs `prettier --write` on these files.
-3. Uses the project's existing `.prettierrc` configuration.
+1. Collects changed files: tracked modifications against `HEAD` plus untracked, non-ignored files.
+2. Runs `prettier --write --ignore-unknown` on that set.
+3. Uses the project's existing `.prettierrc` / `.prettierignore`.
+
+It exits quietly when there is nothing to do: no changed files, not a git repository, or Prettier unavailable.
 
 ## Features
 
-- **Automatic Formatting**: Keeps code clean without manual intervention.
-- **Project Config**: Respects your existing `.prettierrc` and `.prettierignore`.
-- **Smart Detection**: Only formats files that have been modified.
+- **Per-turn formatting**: runs after every agent turn, not only when the session ends.
+- **Untracked files included**: new files are formatted too, unlike a plain `git diff HEAD`.
+- **No network access**: resolves `node_modules/.bin/prettier` first and never installs packages.
+- **Never blocks the agent**: diagnostics go to stderr, stdout always contains `{}`.
 
 ## Installation
 
-1. Copy this hook folder to your repository's `.github/hooks/` directory:
-
-   ```bash
-   cp -r hooks/prettier-format .github/hooks/
-   ```
-
-2. Ensure the script is executable:
+1. Copy this folder to `.github/hooks/prettier-format/` in your repository.
+2. Register the hook in a top-level config file such as `.github/hooks/format.json` (see below).
+3. Ensure the script is executable:
 
    ```bash
    chmod +x .github/hooks/prettier-format/format.sh
    ```
 
-3. Commit the hook configuration to your repository.
-
 ## Configuration
 
-The hook is configured in `hooks.json` to run on the `sessionEnd` event:
+The hook is registered in `.github/hooks/format.json`. `agentStop` fires at the end of every agent turn:
 
 ```json
 {
   "version": 1,
   "hooks": {
-    "sessionEnd": [
+    "agentStop": [
       {
         "type": "command",
         "bash": ".github/hooks/prettier-format/format.sh",
-        "timeoutSec": 30
+        "timeoutSec": 60
       }
     ]
   }
 }
 ```
 
+Keep hook configuration at the top level of `.github/hooks/`. The Copilot harness reads `.github/hooks/*.json` (direct children only), so a `hooks.json` placed inside a subfolder is not discovered. The deprecated Local harness does scan subfolders, which is why older setups relied on it.
+
+Event choice: `agentStop` for per-turn work, `sessionEnd` for teardown only.
+
 ## Requirements
 
-- **Prettier**: Must be installed in your project (`npm install --save-dev prettier`) or globally available.
-- **Git**: Must be a git repository.
+- **Prettier**: installed in the project (`npm install --save-dev prettier`), globally, or reachable via `npx --no-install`.
+- **Git**: the script must run inside a git working tree.
 
 ## Customization
 
 You can modify `format.sh` to:
 
-- Use a different formatter (e.g., `eslint --fix`).
-- Change the file patterns to check.
+- Use a different formatter (e.g. `eslint --fix`).
+- Change which file sets are collected.
+- Return a decision object instead of `{}` if formatting errors must stop the turn.
